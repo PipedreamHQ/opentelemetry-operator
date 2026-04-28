@@ -4,6 +4,7 @@
 package collector
 
 import (
+	"fmt"
 	"testing"
 
 	go_yaml "github.com/goccy/go-yaml"
@@ -392,7 +393,14 @@ service:
 	}
 }
 
-func TestContainerConfigFlagIsIgnored(t *testing.T) {
+func TestContainerUserConfigArgIsAppended(t *testing.T) {
+	// A user-supplied `args.config` is appended to the container args in
+	// addition to the operator's own `--config=/conf/<entry>` injection. The
+	// OTel Collector binary supports multiple `--config=` flags and merges
+	// them in order, so this lets users layer dynamic config sources (e.g. an
+	// `http://...` URL with `polling_interval`) on top of the inline
+	// `spec.config`.
+
 	// prepare
 	otelcol := v1beta1.OpenTelemetryCollector{
 		Spec: v1beta1.OpenTelemetryCollectorSpec{
@@ -410,9 +418,12 @@ func TestContainerConfigFlagIsIgnored(t *testing.T) {
 	c := Container(cfg, testLogger, otelcol, true)
 
 	// verify
-	assert.Len(t, c.Args, 2)
+	assert.Len(t, c.Args, 3)
+	assert.Equal(t, fmt.Sprintf("--config=/conf/%s", cfg.CollectorConfigMapEntry), c.Args[0],
+		"operator's own --config must come first so it is the primary config")
 	assert.Contains(t, c.Args, "--key=value")
-	assert.NotContains(t, c.Args, "--config=/some-custom-file.yaml")
+	assert.Contains(t, c.Args, "--config=/some-custom-file.yaml",
+		"user-supplied args.config must be passed through to the collector binary")
 }
 
 func TestContainerCustomVolumes(t *testing.T) {

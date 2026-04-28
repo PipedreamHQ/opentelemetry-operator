@@ -42,18 +42,19 @@ func Container(cfg config.Config, logger logr.Logger, otelcol v1beta1.OpenTeleme
 	}
 	// defines the output (sorted) array for final output
 	var args []string
-	// When adding a config via v1alpha1.OpenTelemetryCollectorSpec.Config, we ensure that it is always the
-	// first item in the args. At the time of writing, although multiple configs are allowed in the
-	// opentelemetry collector, the operator has yet to implement such functionality.  When multiple configs
-	// are present they should be merged in a deterministic manner using the order given, and because
-	// v1alpha1.OpenTelemetryCollectorSpec.Config is a required field we assume that it will always be the
-	// "primary" config and in the future additional configs can be appended to the container args in a simple manner.
+	// The operator's own `--config=/conf/<file>` injection (from
+	// v1beta1.OpenTelemetryCollectorSpec.Config) is always the FIRST `--config`
+	// flag passed to the collector binary. Any additional `config` entries the
+	// user supplies via `spec.args.config` are appended after via the
+	// argsMap iteration below — the OTel Collector binary supports multiple
+	// `--config=` flags and merges them in the order given (see
+	// https://opentelemetry.io/docs/collector/configuration/#configuration-sources),
+	// so users can layer dynamic config sources (e.g. an `http://` URL with a
+	// `polling_interval` query parameter served by their own control plane) on
+	// top of the operator-rendered file. Earlier versions of this operator
+	// silently dropped the user's `config` arg, which made dynamic-config
+	// patterns impossible to express through the CRD.
 	if addConfig {
-		// if key exists then delete key and excluded from the iteration after this block
-		if _, exists := argsMap["config"]; exists {
-			logger.Info("the 'config' flag isn't allowed and is being ignored")
-			delete(argsMap, "config")
-		}
 		args = append(args, fmt.Sprintf("--config=/conf/%s", cfg.CollectorConfigMapEntry))
 		volumeMounts = append(volumeMounts,
 			corev1.VolumeMount{
